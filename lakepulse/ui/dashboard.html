@@ -1,0 +1,1090 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    try {
+      var saved = localStorage.getItem("lakepulse-color-scheme");
+      if (saved === "light" || saved === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = saved;
+      }
+    } catch (err) {}
+  </script>
+  <title>LakePulse | CDC &amp; Medallion Quality Ledger</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: light-dark(#F7F6F2, #0F1419);
+      --surface: light-dark(#FFFFFF, #171E26);
+      --surface-alt: light-dark(#EEEDE8, #1F2833);
+      --border: light-dark(#5E5C54, #7D8896);
+      --divider: light-dark(#D4D1C7, #2E3A47);
+      --fg: light-dark(#16181D, #F2F4F7);
+      --fg-muted: light-dark(#4E525D, #B4BDC8);
+      --accent: light-dark(#0B5568, #4CC3D9);
+      --accent-fg: light-dark(#FFFFFF, #0F1419);
+      --ok: light-dark(#145A32, #5CD68D);
+      --warn: light-dark(#8F2D14, #FF8A75);
+      --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --radius-sm: 4px;
+      --radius-md: 8px;
+    }
+
+    :root:has(> head > meta[name="color-scheme"][content="dark"]) {
+      color-scheme: dark;
+    }
+
+    :root:has(> head > meta[name="color-scheme"][content="light"]) {
+      color-scheme: light;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      font-family: var(--font-sans);
+      line-height: 1.5;
+      background-color: var(--bg);
+      color: var(--fg);
+      scroll-padding-top: 1rem;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      background-color: var(--bg);
+      color: var(--fg);
+    }
+
+    .visually-hidden:where(:not(:focus-within, :active)) {
+      position: absolute !important;
+      clip-path: inset(50%) !important;
+      overflow: hidden !important;
+      width: 1px !important;
+      height: 1px !important;
+      margin: -1px !important;
+      padding: 0 !important;
+      border: 0 !important;
+      white-space: nowrap !important;
+    }
+
+    .skip-link {
+      position: fixed;
+      inset-block-start: 0.75rem;
+      inset-inline-start: 0.75rem;
+      z-index: 100;
+      padding: 0.75rem 1rem;
+      background-color: var(--accent);
+      color: var(--accent-fg);
+      font-weight: 600;
+      text-decoration: none;
+      border-radius: var(--radius-sm);
+    }
+
+    :where(a:any-link, button, input, select, [tabindex="0"]):focus-visible {
+      outline: 3px solid var(--accent);
+      outline-offset: 3px;
+    }
+
+    .page-shell {
+      max-inline-size: 76rem;
+      margin-inline: auto;
+      padding-inline: clamp(1rem, 3vw, 2rem);
+    }
+
+    .site-header {
+      border-bottom: 1px solid var(--divider);
+      background-color: var(--surface);
+    }
+
+    .header-inner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem 1.5rem;
+      padding-block: 0.9rem;
+    }
+
+    .brand {
+      display: flex;
+      flex-direction: column;
+      gap: 0.15rem;
+    }
+
+    .brand-name {
+      font-size: clamp(1.125rem, 2vw, 1.375rem);
+      font-weight: 700;
+      letter-spacing: -0.015em;
+      margin: 0;
+    }
+
+    .brand-sub {
+      margin: 0;
+      font-size: 0.875rem;
+      color: var(--fg-muted);
+    }
+
+    .header-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .top-nav ul {
+      display: flex;
+      flex-wrap: wrap;
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      gap: 0.25rem;
+    }
+
+    .top-nav a {
+      display: inline-flex;
+      align-items: center;
+      min-block-size: 44px;
+      padding: 0.5rem 0.75rem;
+      color: var(--fg);
+      text-decoration: none;
+      font-size: 0.9375rem;
+      font-weight: 500;
+      border-radius: var(--radius-sm);
+      border: 1px solid transparent;
+    }
+
+    .top-nav a:hover {
+      background-color: var(--surface-alt);
+      border-color: var(--divider);
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.45rem;
+      min-block-size: 44px;
+      min-inline-size: 44px;
+      padding: 0.6rem 1rem;
+      font-family: inherit;
+      font-size: 0.9375rem;
+      font-weight: 600;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background-color: var(--surface);
+      color: var(--fg);
+      cursor: pointer;
+      transition: background-color 120ms ease, border-color 120ms ease;
+    }
+
+    .btn:hover:not(:disabled) {
+      background-color: var(--surface-alt);
+    }
+
+    .btn:disabled {
+      opacity: 0.65;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background-color: var(--accent);
+      color: var(--accent-fg);
+      border-color: var(--accent);
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      opacity: 0.92;
+      background-color: var(--accent);
+    }
+
+    .theme-label-dark,
+    .theme-label-light {
+      display: inline;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root:not(:has(> head > meta[name="color-scheme"][content="light"])) .theme-label-dark {
+        display: none;
+      }
+    }
+
+    @media (prefers-color-scheme: light) {
+      :root:not(:has(> head > meta[name="color-scheme"][content="dark"])) .theme-label-light {
+        display: none;
+      }
+    }
+
+    :root:has(> head > meta[name="color-scheme"][content="dark"]) .theme-label-dark {
+      display: none;
+    }
+    :root:has(> head > meta[name="color-scheme"][content="dark"]) .theme-label-light {
+      display: inline;
+    }
+    :root:has(> head > meta[name="color-scheme"][content="light"]) .theme-label-light {
+      display: none;
+    }
+    :root:has(> head > meta[name="color-scheme"][content="light"]) .theme-label-dark {
+      display: inline;
+    }
+
+    main {
+      padding-block: clamp(1.25rem, 3vw, 2.25rem);
+      display: flex;
+      flex-direction: column;
+      gap: clamp(1.5rem, 3.5vw, 2.5rem);
+    }
+
+    .section-block {
+      display: flex;
+      flex-direction: column;
+      gap: 0.9rem;
+    }
+
+    .section-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 0.5rem 1rem;
+    }
+
+    .section-head h2 {
+      margin: 0;
+      font-size: clamp(1.125rem, 1.8vw, 1.35rem);
+      font-weight: 700;
+    }
+
+    .section-note {
+      margin: 0;
+      font-size: 0.875rem;
+      color: var(--fg-muted);
+    }
+
+    .hero-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+      gap: 1rem;
+      align-items: stretch;
+    }
+
+    @media (max-width: 860px) {
+      .hero-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .panel {
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: clamp(1rem, 2.2vw, 1.35rem);
+    }
+
+    .lineage-stages {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 0.75rem;
+      margin-top: 0.9rem;
+    }
+
+    @media (max-width: 960px) {
+      .lineage-stages {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 520px) {
+      .lineage-stages {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .stage-box {
+      background-color: var(--surface-alt);
+      border: 1px solid var(--divider);
+      border-radius: var(--radius-sm);
+      padding: 0.85rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+    }
+
+    .stage-tag {
+      font-family: var(--font-mono);
+      font-size: 0.8125rem;
+      font-weight: 700;
+      color: var(--accent);
+    }
+
+    .stage-metric {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 1.125rem;
+      font-weight: 700;
+      margin: 0;
+    }
+
+    .stage-detail {
+      margin: 0;
+      font-size: 0.8125rem;
+      color: var(--fg-muted);
+    }
+
+    .control-stack {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+
+    .action-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.65rem;
+    }
+
+    .status-banner {
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background-color: var(--surface-alt);
+      padding: 0.85rem 1rem;
+      font-size: 0.9375rem;
+    }
+
+    .status-banner[data-kind="error"] {
+      border-color: var(--warn);
+      color: var(--warn);
+    }
+
+    .status-banner[data-kind="ok"] {
+      border-color: var(--ok);
+    }
+
+    .loading-row {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    .loading-row progress {
+      inline-size: 8rem;
+      block-size: 0.75rem;
+      accent-color: var(--accent);
+    }
+
+    .split-tables {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+      gap: 1rem;
+      align-items: start;
+    }
+
+    @media (max-width: 960px) {
+      .split-tables {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .filter-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: end;
+      gap: 0.75rem 1rem;
+      padding: 0.85rem 1rem;
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+    }
+
+    .field-group {
+      display: flex;
+      flex-direction: column;
+      gap: 0.3rem;
+      min-inline-size: 11rem;
+      flex: 1 1 12rem;
+    }
+
+    .field-group label {
+      font-size: 0.875rem;
+      font-weight: 600;
+    }
+
+    .field-group input,
+    .field-group select {
+      min-block-size: 44px;
+      padding: 0.5rem 0.75rem;
+      font-family: inherit;
+      font-size: 0.9375rem;
+      color: var(--fg);
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+    }
+
+    .table-wrapper {
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      overflow: auto;
+      max-inline-size: 100%;
+      max-block-size: min(460px, 75dvh);
+      container-type: inline-size;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      text-align: left;
+      font-size: 0.9375rem;
+    }
+
+    caption {
+      text-align: left;
+      padding: 0.85rem 1rem 0.5rem;
+      font-weight: 700;
+      font-size: 0.95rem;
+      color: var(--fg);
+      background-color: var(--surface);
+    }
+
+    thead {
+      position: sticky;
+      inset-block-start: 0;
+      z-index: 2;
+    }
+
+    th, td {
+      padding: 0.65rem 0.9rem;
+      border-bottom: 1px solid var(--divider);
+      vertical-align: top;
+    }
+
+    thead th {
+      background-color: var(--surface-alt);
+      font-size: 0.8125rem;
+      font-weight: 700;
+      color: var(--fg);
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+
+    tbody th[scope="row"] {
+      position: sticky;
+      inset-inline-start: 0;
+      z-index: 1;
+      background-color: var(--surface);
+      font-family: var(--font-mono);
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .num {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .status-ok {
+      color: var(--ok);
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .status-warn {
+      color: var(--warn);
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .empty-box {
+      padding: 1.25rem;
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.85rem;
+    }
+
+    .empty-box p {
+      margin: 0;
+      color: var(--fg);
+    }
+
+    @container (width < 600px) {
+      table, thead, tbody, tr, th, td {
+        display: block;
+      }
+
+      thead {
+        display: none;
+      }
+
+      tbody tr {
+        margin: 0.65rem;
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        background-color: var(--surface);
+      }
+
+      tbody th[scope="row"] {
+        position: sticky;
+        inset-block-start: 0;
+        z-index: 2;
+        background-color: var(--surface-alt);
+        border-bottom: 1px solid var(--border);
+      }
+
+      td {
+        display: flex;
+        justify-content: space-between;
+        gap: 0.75rem;
+        white-space: normal;
+      }
+
+      td::before {
+        content: attr(data-label) ": ";
+        font-weight: 600;
+        color: var(--fg-muted);
+      }
+    }
+
+    .site-footer {
+      margin-top: auto;
+      border-top: 1px solid var(--divider);
+      padding-block: 1.25rem;
+      font-size: 0.875rem;
+      color: var(--fg-muted);
+    }
+
+    @media (forced-colors: active) {
+      .panel, .table-wrapper, .btn, .filter-bar, .stage-box, .empty-box, .status-banner {
+        border: 1px solid CanvasText;
+      }
+      .btn-primary {
+        border: 2px solid Highlight;
+      }
+      :where(a:any-link, button, input, select, [tabindex="0"]):focus-visible {
+        outline: 3px solid Highlight;
+      }
+    }
+  </style>
+</head>
+<body>
+  <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="page-shell header-inner">
+      <div class="brand">
+        <h1 class="brand-name">LakePulse Quality Ledger</h1>
+        <p class="brand-sub">CDC WAL to Medallion Parquet &amp; DuckDB Verification</p>
+      </div>
+
+      <div class="header-controls">
+        <nav class="top-nav" aria-label="Dashboard sections">
+          <ul>
+            <li><a href="#lineage">Lineage</a></li>
+            <li><a href="#contracts">Contracts</a></li>
+            <li><a href="#quarantine">Quarantine &amp; SKUs</a></li>
+            <li><a href="#reconciliation">Reconciliation</a></li>
+          </ul>
+        </nav>
+        <button type="button" id="theme-toggle" class="btn" aria-label="Toggle color theme">
+          <span class="theme-label-dark">Switch to dark theme</span>
+          <span class="theme-label-light">Switch to light theme</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content" tabindex="-1" class="page-shell">
+    <div id="live-status" class="status-banner" role="status" aria-live="polite">
+      <div class="loading-row">
+        <progress aria-label="Loading LakePulse snapshot"></progress>
+        <span>Loading Medallion Parquet and DuckDB snapshot...</span>
+      </div>
+    </div>
+
+    <section id="lineage" class="section-block" aria-labelledby="heading-lineage">
+      <div class="section-head">
+        <h2 id="heading-lineage">Pipeline Lineage &amp; Watermark</h2>
+        <p id="snapshot-meta" class="section-note">Awaiting snapshot</p>
+      </div>
+
+      <div class="hero-grid">
+        <div class="panel">
+          <p class="section-note">LSN checkpoint and record counts read directly from disk.</p>
+          <div id="lineage-stages" class="lineage-stages">
+            <div class="stage-box">
+              <span class="stage-tag">1. OLTP WAL</span>
+              <p class="stage-metric" id="metric-oltp">-</p>
+              <p class="stage-detail" id="detail-oltp">Waiting for snapshot</p>
+            </div>
+            <div class="stage-box">
+              <span class="stage-tag">2. BRONZE</span>
+              <p class="stage-metric" id="metric-bronze">-</p>
+              <p class="stage-detail" id="detail-bronze">Waiting for snapshot</p>
+            </div>
+            <div class="stage-box">
+              <span class="stage-tag">3. SILVER</span>
+              <p class="stage-metric" id="metric-silver">-</p>
+              <p class="stage-detail" id="detail-silver">Waiting for snapshot</p>
+            </div>
+            <div class="stage-box">
+              <span class="stage-tag">4. GOLD</span>
+              <p class="stage-metric" id="metric-gold">-</p>
+              <p class="stage-detail" id="detail-gold">Waiting for snapshot</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel control-stack">
+          <div>
+            <h3 style="margin: 0 0 0.35rem; font-size: 1rem;">Pipeline Controls</h3>
+            <p class="section-note">Inject a deterministic 40-order wave with controlled dirty anomalies and rebuild Silver and Gold Parquet.</p>
+          </div>
+          <div class="action-row">
+            <button type="button" id="run-wave-btn" class="btn btn-primary">Run Sample CDC Wave</button>
+            <button type="button" id="refresh-btn" class="btn">Refresh Snapshot</button>
+          </div>
+          <p id="watermark-readout" class="num section-note">Watermark LSN: -</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="contracts" class="section-block" aria-labelledby="heading-contracts">
+      <div class="section-head">
+        <h2 id="heading-contracts">Data Contract Audit Summary</h2>
+        <p class="section-note">Source: <code>gold_contract_audit_summary</code></p>
+      </div>
+      <div id="contracts-container"></div>
+    </section>
+
+    <section id="quarantine" class="section-block" aria-labelledby="heading-quarantine">
+      <div class="section-head">
+        <h2 id="heading-quarantine">Quarantine Violations &amp; SKU Revenue</h2>
+        <p class="section-note">Source: DuckDB views <code>v_quarantine_breakdown</code> and <code>v_sku_leaderboard</code></p>
+      </div>
+      <div class="split-tables">
+        <div id="quarantine-container"></div>
+        <div id="sku-container"></div>
+      </div>
+    </section>
+
+    <section id="reconciliation" class="section-block" aria-labelledby="heading-reconciliation">
+      <div class="section-head">
+        <h2 id="heading-reconciliation">User Wallet Reconciliation</h2>
+        <p class="section-note">Source: DuckDB view <code>v_user_ledger_reconciliation</code></p>
+      </div>
+
+      <form class="filter-bar" id="recon-filter-form">
+        <div class="field-group">
+          <label for="recon-status-filter">Reconciliation status</label>
+          <select id="recon-status-filter" name="status">
+            <option value="ALL">All statuses</option>
+            <option value="DISCREPANCY">Discrepancy only</option>
+            <option value="MATCHED">Matched only</option>
+          </select>
+        </div>
+        <div class="field-group">
+          <label for="recon-user-filter">Filter by user ID</label>
+          <input id="recon-user-filter" name="user" type="search" placeholder="usr-001">
+        </div>
+        <button type="button" id="clear-filters-btn" class="btn">Clear filters</button>
+      </form>
+
+      <div id="recon-container"></div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="page-shell">
+      LakePulse Local Observability Console. All metrics read from local SQLite, Polars Parquet, and DuckDB views.
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      var STORAGE_KEY = "lakepulse-color-scheme";
+      var meta = document.querySelector('meta[name="color-scheme"]');
+      var themeBtn = document.getElementById("theme-toggle");
+      var liveStatus = document.getElementById("live-status");
+      var runWaveBtn = document.getElementById("run-wave-btn");
+      var refreshBtn = document.getElementById("refresh-btn");
+      var statusSelect = document.getElementById("recon-status-filter");
+      var userInput = document.getElementById("recon-user-filter");
+      var clearFiltersBtn = document.getElementById("clear-filters-btn");
+      var lastSnapshot = null;
+
+      function systemScheme() {
+        return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches
+          ? "dark"
+          : "light";
+      }
+
+      function renderedScheme() {
+        var c = meta.getAttribute("content");
+        if (c === "dark" || c === "light") return c;
+        return systemScheme();
+      }
+
+      function syncThemeMeta(value) {
+        meta.setAttribute("content", value === "light" || value === "dark" ? value : "light dark");
+      }
+
+      themeBtn.addEventListener("click", function () {
+        var target = renderedScheme() === "dark" ? "light" : "dark";
+        var sys = systemScheme();
+        try {
+          if (target === sys) {
+            localStorage.removeItem(STORAGE_KEY);
+            syncThemeMeta("light dark");
+          } else {
+            localStorage.setItem(STORAGE_KEY, target);
+            syncThemeMeta(target);
+          }
+        } catch (err) {
+          syncThemeMeta(target);
+        }
+      });
+
+      window.addEventListener("storage", function (ev) {
+        if (ev.key === STORAGE_KEY) {
+          syncThemeMeta(ev.newValue || "light dark");
+        }
+      });
+
+      function escapeHtml(val) {
+        return String(val == null ? "" : val)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      function fmtNum(val) {
+        if (val == null || Number.isNaN(Number(val))) return "-";
+        return Number(val).toLocaleString("en-US");
+      }
+
+      function fmtMoney(val, currency) {
+        if (val == null || Number.isNaN(Number(val))) return "-";
+        var formatted = Number(val).toLocaleString("en-US", {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2
+        });
+        return currency ? currency + " " + formatted : formatted;
+      }
+
+      function setBanner(kind, html) {
+        liveStatus.setAttribute("data-kind", kind);
+        liveStatus.innerHTML = html;
+      }
+
+      function renderEmptyBox(targetEl, message, includeAction) {
+        var actionHtml = includeAction
+          ? '<button type="button" class="btn btn-primary js-inline-wave">Run Sample CDC Wave</button>'
+          : "";
+        targetEl.innerHTML =
+          '<div class="empty-box"><p>' + escapeHtml(message) + '</p>' + actionHtml + '</div>';
+        var btn = targetEl.querySelector(".js-inline-wave");
+        if (btn) {
+          btn.addEventListener("click", triggerSimulationWave);
+        }
+      }
+
+      function renderTable(targetEl, config) {
+        if (!config.rows.length) {
+          renderEmptyBox(targetEl, config.emptyMessage, config.allowWaveAction);
+          return;
+        }
+        var ths = config.columns.map(function (c) {
+          return '<th scope="col">' + escapeHtml(c.label) + '</th>';
+        }).join("");
+        var body = config.rows.map(function (row) {
+          var cells = config.columns.map(function (col, idx) {
+            var rendered = col.render ? col.render(row) : escapeHtml(row[col.key]);
+            var cls = col.cls ? ' class="' + col.cls + '"' : "";
+            if (idx === 0) {
+              return '<th scope="row">' + rendered + '</th>';
+            }
+            return '<td data-label="' + escapeHtml(col.label) + '"' + cls + '>' + rendered + '</td>';
+          }).join("");
+          return "<tr>" + cells + "</tr>";
+        }).join("");
+
+        targetEl.innerHTML =
+          '<div tabindex="0" role="region" aria-labelledby="' + config.captionId + '" class="table-wrapper">' +
+          '<table>' +
+          '<caption id="' + config.captionId + '">' + escapeHtml(config.caption) + '</caption>' +
+          '<thead><tr>' + ths + '</tr></thead>' +
+          '<tbody>' + body + '</tbody>' +
+          '</table></div>';
+      }
+
+      function renderReconciliation(rows) {
+        var reconEl = document.getElementById("recon-container");
+        if (!rows || !rows.length) {
+          renderEmptyBox(reconEl, "No reconciliation rows yet. Run a sample CDC wave to populate Gold reconciliation.", true);
+          return;
+        }
+        var statusFilter = statusSelect.value;
+        var userFilter = userInput.value.trim().toLowerCase();
+        var filtered = rows.filter(function (row) {
+          if (statusFilter !== "ALL" && row.reconciliation_status !== statusFilter) return false;
+          if (userFilter && String(row.user_id || "").toLowerCase().indexOf(userFilter) === -1) return false;
+          return true;
+        });
+
+        if (!filtered.length) {
+          reconEl.innerHTML =
+            '<div class="empty-box">' +
+            '<p>No reconciliation rows match the active filter.</p>' +
+            '<button type="button" class="btn js-reset-filter">Clear filters</button>' +
+            '</div>';
+          reconEl.querySelector(".js-reset-filter").addEventListener("click", resetFilters);
+          return;
+        }
+
+        renderTable(reconEl, {
+          captionId: "cap-recon",
+          caption: "User Order vs Wallet Reconciliation (" + filtered.length + " of " + rows.length + " rows)",
+          emptyMessage: "No reconciliation rows available.",
+          allowWaveAction: false,
+          rows: filtered,
+          columns: [
+            { key: "user_id", label: "User ID" },
+            { key: "order_count", label: "Orders", cls: "num", render: function (r) { return escapeHtml(fmtNum(r.order_count)); } },
+            { key: "paid_order_total", label: "Paid Orders", cls: "num", render: function (r) { return escapeHtml(fmtMoney(r.paid_order_total, r.currency)); } },
+            { key: "wallet_tx_count", label: "Wallet Txs", cls: "num", render: function (r) { return escapeHtml(fmtNum(r.wallet_tx_count)); } },
+            { key: "wallet_purchase_total", label: "Wallet Spend", cls: "num", render: function (r) { return escapeHtml(fmtMoney(r.wallet_purchase_total, r.currency)); } },
+            { key: "ledger_discrepancy", label: "Discrepancy", cls: "num", render: function (r) { return escapeHtml(fmtMoney(r.ledger_discrepancy, r.currency)); } },
+            {
+              key: "reconciliation_status",
+              label: "Status",
+              render: function (r) {
+                var ok = r.reconciliation_status === "MATCHED";
+                return '<span class="' + (ok ? "status-ok" : "status-warn") + '">' +
+                  (ok ? "[OK] MATCHED" : "[!] DISCREPANCY") + '</span>';
+              }
+            }
+          ]
+        });
+      }
+
+      function renderSnapshot(data) {
+        lastSnapshot = data;
+        var metaEl = document.getElementById("snapshot-meta");
+        var wmEl = document.getElementById("watermark-readout");
+        var contractsEl = document.getElementById("contracts-container");
+        var quarEl = document.getElementById("quarantine-container");
+        var skuEl = document.getElementById("sku-container");
+
+        if (data.status === "empty") {
+          metaEl.textContent = "Data directory empty";
+          wmEl.textContent = "Watermark LSN: 0 (no runs recorded)";
+          document.getElementById("metric-oltp").textContent = "0";
+          document.getElementById("detail-oltp").textContent = "No OLTP database yet";
+          document.getElementById("metric-bronze").textContent = "0";
+          document.getElementById("detail-bronze").textContent = "No Bronze partitions";
+          document.getElementById("metric-silver").textContent = "0";
+          document.getElementById("detail-silver").textContent = "No Silver Parquet files";
+          document.getElementById("metric-gold").textContent = "0";
+          document.getElementById("detail-gold").textContent = "No Gold summaries";
+          setBanner("empty", "<span>" + escapeHtml(data.message) + "</span>");
+          renderEmptyBox(contractsEl, "No contract audit results yet. Run a sample CDC wave to evaluate schemas and rows.", true);
+          renderEmptyBox(quarEl, "No quarantined rows yet. Run a sample CDC wave to test dirty-data detection.", false);
+          renderEmptyBox(skuEl, "No Gold SKU revenue data yet.", false);
+          renderReconciliation([]);
+          return;
+        }
+
+        metaEl.textContent = "Updated " + data.generated_at;
+        wmEl.textContent = "Watermark LSN: " + fmtNum(data.watermark.last_lsn_seq) +
+          (data.watermark.updated_at ? " (at " + data.watermark.updated_at + ")" : "");
+
+        var lin = data.lineage;
+        var oltpTotal = lin.oltp ? lin.oltp.cdc_outbox_wal : null;
+        document.getElementById("metric-oltp").textContent = oltpTotal != null ? fmtNum(oltpTotal) + " WAL" : "External";
+        document.getElementById("detail-oltp").textContent = lin.oltp
+          ? fmtNum(lin.oltp.orders) + " orders, " + fmtNum(lin.oltp.wallet_ledger) + " wallet txs"
+          : "Parquet-only snapshot";
+
+        var bronzeTotal = lin.bronze.orders_events + lin.bronze.wallet_events;
+        document.getElementById("metric-bronze").textContent = fmtNum(bronzeTotal) + " events";
+        document.getElementById("detail-bronze").textContent = fmtNum(lin.bronze.total_files) + " Parquet batch files";
+
+        var silverValid = lin.silver.orders_valid + lin.silver.wallet_valid;
+        var silverQuar = lin.silver.orders_quarantined + lin.silver.wallet_quarantined;
+        document.getElementById("metric-silver").textContent = fmtNum(silverValid) + " valid";
+        document.getElementById("detail-silver").textContent = fmtNum(silverQuar) + " quarantined";
+
+        document.getElementById("metric-gold").textContent = fmtNum(lin.gold.sku_rows) + " SKUs";
+        document.getElementById("detail-gold").textContent =
+          fmtNum(lin.gold.reconciliation_users) + " users (" + fmtNum(lin.gold.discrepancy_users) + " discrepancy)";
+
+        var bannerMsg = "Snapshot loaded. Watermark LSN " + fmtNum(data.watermark.last_lsn_seq) +
+          ", " + fmtNum(silverValid) + " valid Silver rows, " + fmtNum(silverQuar) + " quarantined.";
+        if (data.last_wave) {
+          bannerMsg = "Wave w" + data.last_wave.wave_num + " completed: ingested " +
+            fmtNum(data.last_wave.events_ingested) + " CDC events (" +
+            fmtNum(data.last_wave.dirty_records_injected) + " dirty anomalies injected).";
+        }
+        setBanner("ok", "<span>" + escapeHtml(bannerMsg) + "</span>");
+
+        renderTable(contractsEl, {
+          captionId: "cap-contracts",
+          caption: "Contract Verification Results by Table",
+          emptyMessage: "No contract audit rows available.",
+          allowWaveAction: true,
+          rows: data.contract_audit,
+          columns: [
+            { key: "table_name", label: "Table" },
+            { key: "valid_records", label: "Valid", cls: "num", render: function (r) { return escapeHtml(fmtNum(r.valid_records)); } },
+            { key: "quarantined_records", label: "Quarantined", cls: "num", render: function (r) { return escapeHtml(fmtNum(r.quarantined_records)); } },
+            { key: "total_evaluated", label: "Evaluated", cls: "num", render: function (r) { return escapeHtml(fmtNum(r.total_evaluated)); } },
+            {
+              key: "pass_rate",
+              label: "Pass Rate",
+              cls: "num",
+              render: function (r) { return escapeHtml((Number(r.pass_rate) * 100).toFixed(2) + "%"); }
+            },
+            {
+              key: "status",
+              label: "Contract Gate",
+              render: function (r) {
+                var clean = Number(r.quarantined_records) === 0;
+                return '<span class="' + (clean ? "status-ok" : "status-warn") + '">' +
+                  (clean ? "[OK] CLEAN" : "[!] QUARANTINE ACTIVE") + '</span>';
+              }
+            }
+          ]
+        });
+
+        renderTable(quarEl, {
+          captionId: "cap-quarantine",
+          caption: "Quarantine Violations by Rule",
+          emptyMessage: "Zero contract violations detected across Silver tables.",
+          allowWaveAction: false,
+          rows: data.quarantine_breakdown,
+          columns: [
+            { key: "table_name", label: "Table" },
+            { key: "violation_rule", label: "Rule" },
+            { key: "rejected_occurrences", label: "Rejected Rows", cls: "num", render: function (r) { return escapeHtml(fmtNum(r.rejected_occurrences)); } }
+          ]
+        });
+
+        renderTable(skuEl, {
+          captionId: "cap-sku",
+          caption: "Gold SKU Revenue Leaderboard",
+          emptyMessage: "No paid or pending SKU revenue rows yet.",
+          allowWaveAction: false,
+          rows: data.sku_leaderboard,
+          columns: [
+            { key: "sku", label: "SKU" },
+            { key: "revenue_rank", label: "Rank", cls: "num", render: function (r) { return "#" + escapeHtml(r.revenue_rank); } },
+            { key: "paid_orders", label: "Paid", cls: "num", render: function (r) { return escapeHtml(fmtNum(r.paid_orders)); } },
+            { key: "net_paid_revenue", label: "Net Revenue", cls: "num", render: function (r) { return escapeHtml(fmtMoney(r.net_paid_revenue, r.currency)); } },
+            { key: "refunded_gmv", label: "Refunded", cls: "num", render: function (r) { return escapeHtml(fmtMoney(r.refunded_gmv, r.currency)); } }
+          ]
+        });
+
+        renderReconciliation(data.reconciliation);
+      }
+
+      function setBusy(busy, label) {
+        runWaveBtn.disabled = busy;
+        refreshBtn.disabled = busy;
+        if (busy) {
+          setBanner(
+            "loading",
+            '<div class="loading-row"><progress aria-label="' + escapeHtml(label) + '"></progress><span>' +
+              escapeHtml(label) + '</span></div>'
+          );
+        }
+      }
+
+      function showFetchError(errMsg) {
+        setBanner(
+          "error",
+          '<span><strong>Snapshot error:</strong> ' + escapeHtml(errMsg) +
+            ' Verify the data directory and try refreshing.</span>'
+        );
+      }
+
+      function loadSnapshot() {
+        setBusy(true, "Loading Medallion Parquet and DuckDB snapshot...");
+        fetch("/api/snapshot", { cache: "no-store" })
+          .then(function (res) {
+            return res.json().then(function (body) {
+              if (!res.ok) throw new Error(body.error || "HTTP " + res.status);
+              return body;
+            });
+          })
+          .then(renderSnapshot)
+          .catch(function (err) {
+            showFetchError(err.message || "Unable to reach /api/snapshot");
+          })
+          .finally(function () {
+            runWaveBtn.disabled = false;
+            refreshBtn.disabled = false;
+          });
+      }
+
+      function triggerSimulationWave() {
+        setBusy(true, "Simulating OLTP wave, syncing Bronze, and rebuilding Silver/Gold Parquet...");
+        fetch("/api/simulate", { method: "POST" })
+          .then(function (res) {
+            return res.json().then(function (body) {
+              if (!res.ok) throw new Error(body.error || "HTTP " + res.status);
+              return body;
+            });
+          })
+          .then(renderSnapshot)
+          .catch(function (err) {
+            showFetchError(err.message || "Failed to execute simulation wave");
+          })
+          .finally(function () {
+            runWaveBtn.disabled = false;
+            refreshBtn.disabled = false;
+          });
+      }
+
+      function resetFilters() {
+        statusSelect.value = "ALL";
+        userInput.value = "";
+        if (lastSnapshot && lastSnapshot.reconciliation) {
+          renderReconciliation(lastSnapshot.reconciliation);
+        }
+      }
+
+      runWaveBtn.addEventListener("click", triggerSimulationWave);
+      refreshBtn.addEventListener("click", loadSnapshot);
+      statusSelect.addEventListener("change", function () {
+        if (lastSnapshot && lastSnapshot.reconciliation) {
+          renderReconciliation(lastSnapshot.reconciliation);
+        }
+      });
+      userInput.addEventListener("input", function () {
+        if (lastSnapshot && lastSnapshot.reconciliation) {
+          renderReconciliation(lastSnapshot.reconciliation);
+        }
+      });
+      clearFiltersBtn.addEventListener("click", resetFilters);
+      document.getElementById("recon-filter-form").addEventListener("submit", function (ev) {
+        ev.preventDefault();
+      });
+
+      loadSnapshot();
+    })();
+  </script>
+</body>
+</html>
