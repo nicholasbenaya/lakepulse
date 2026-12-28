@@ -7,3 +7,7 @@ data/
 *.db
 *.db-journal
 *.db-wal
+*.duckdb
+*.duckdb.wal
+*.parquet
+*.tmp
