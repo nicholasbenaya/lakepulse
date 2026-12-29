@@ -15,12 +15,22 @@ from urllib.parse import urlparse
 import polars as pl
 
 from lakepulse.analytics import MedallionAnalytics
-from lakepulse.cdc import BronzeCdcIngestor, JsonlTopicBroker
+from lakepulse.cdc import (
+    BronzeCdcIngestor,
+    JsonlTopicBroker,
+    atomic_write_json,
+    read_checkpoint_json,
+    read_watermark_meta,
+    resolve_contained_path,
+    validate_identifier,
+)
 from lakepulse.medallion import MedallionPipeline
 from lakepulse.oltp import OltpStore
 from lakepulse.simulator import run_simulation_wave
 
 UI_HTML_PATH = Path(__file__).resolve().parent / "ui" / "dashboard.html"
+MAX_POST_BODY_BYTES = 4096
+ALLOWED_LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
 REQUIRED_PARQUET_FILES = (
     ("silver", "orders.parquet"),
@@ -33,18 +43,9 @@ REQUIRED_PARQUET_FILES = (
 )
 
 
-def _read_watermark(checkpoint_path: Path) -> dict[str, Any]:
-    if not checkpoint_path.exists():
-        return {"last_lsn_seq": 0, "updated_at": None}
-    raw = json.loads(checkpoint_path.read_text(encoding="utf-8"))
-    return {
-        "last_lsn_seq": int(raw.get("last_lsn_seq", 0)),
-        "updated_at": raw.get("updated_at"),
-    }
-
-
 def _count_bronze_table(bronze_dir: Path, table_name: str) -> dict[str, int]:
-    part_dir = bronze_dir / f"table={table_name}"
+    validate_identifier(table_name, "table_name")
+    part_dir = resolve_contained_path(bronze_dir, f"table={table_name}")
     files = sorted(part_dir.glob("*.parquet")) if part_dir.exists() else []
     if not files:
         return {"files": 0, "events": 0}
@@ -81,15 +82,15 @@ def collect_quality_snapshot(data_dir: str | Path) -> dict[str, Any]:
         return {
             "status": "empty",
             "generated_at": datetime.now(timezone.utc).isoformat(),
-            "data_dir": str(root),
+            "data_dir": root.name or ".",
             "message": "No Medallion Parquet artifacts found yet. Run a sample CDC wave to populate Bronze, Silver, and Gold layers.",
         }
     if missing:
         raise FileNotFoundError(
-            f"Incomplete Medallion artifacts in {root}: missing {', '.join(missing)}"
+            f"Incomplete Medallion artifacts: missing {', '.join(missing)}"
         )
 
-    watermark = _read_watermark(root / "checkpoints" / "watermark.json")
+    watermark = read_watermark_meta(root / "checkpoints" / "watermark.json")
     bronze_orders = _count_bronze_table(root / "bronze", "orders")
     bronze_wallet = _count_bronze_table(root / "bronze", "wallet_ledger")
     oltp_counts = _read_oltp_counts(root / "oltp.db")
@@ -113,10 +114,6 @@ def collect_quality_snapshot(data_dir: str | Path) -> dict[str, Any]:
             "wallet_tx_count, wallet_purchase_total, ledger_discrepancy, reconciliation_status "
             "FROM v_user_ledger_reconciliation"
         )
-        daily_gmv = analytics.query_dicts(
-            "SELECT event_date, currency, total_orders, paid_orders, refunded_orders, "
-            "net_paid_revenue, order_refund_rate FROM v_gold_daily_gmv"
-        )
 
     audit_by_table = {row["table_name"]: row for row in contract_audit}
     orders_audit = audit_by_table.get("orders", {})
@@ -128,7 +125,7 @@ def collect_quality_snapshot(data_dir: str | Path) -> dict[str, Any]:
     return {
         "status": "ready",
         "generated_at": datetime.now(timezone.utc).isoformat(),
-        "data_dir": str(root),
+        "data_dir": root.name or ".",
         "watermark": watermark,
         "lineage": {
             "oltp": oltp_counts,
@@ -153,7 +150,6 @@ def collect_quality_snapshot(data_dir: str | Path) -> dict[str, Any]:
         "quarantine_breakdown": quarantine_breakdown,
         "sku_leaderboard": sku_leaderboard,
         "reconciliation": reconciliation,
-        "daily_gmv": daily_gmv,
     }
 
 
@@ -172,12 +168,14 @@ def run_local_demo(
 
     wave_num = 1
     if wave_meta_path.exists():
-        meta = json.loads(wave_meta_path.read_text(encoding="utf-8"))
-        wave_num = int(meta.get("wave_num", 0)) + 1
+        meta = read_checkpoint_json(wave_meta_path)
+        raw_wave = meta.get("wave_num", 0)
+        if not isinstance(raw_wave, int) or isinstance(raw_wave, bool) or raw_wave < 0:
+            raise ValueError("Invalid wave_num in demo_wave.json")
+        wave_num = raw_wave + 1
 
     wave_seed = seed if seed is not None else (41 + wave_num)
-    store = OltpStore(root / "oltp.db")
-    try:
+    with OltpStore(root / "oltp.db") as store:
         summary = run_simulation_wave(
             store,
             num_orders=num_orders,
@@ -192,8 +190,6 @@ def run_local_demo(
             broker=JsonlTopicBroker(root / "streams"),
         )
         ingestion = ingestor.sync_once()
-    finally:
-        store.close()
 
     pipeline = MedallionPipeline(
         bronze_dir=root / "bronze",
@@ -202,9 +198,7 @@ def run_local_demo(
     )
     pipeline.run()
 
-    tmp_wave = wave_meta_path.with_suffix(".tmp")
-    tmp_wave.write_text(json.dumps({"wave_num": wave_num}, indent=2), encoding="utf-8")
-    tmp_wave.replace(wave_meta_path)
+    atomic_write_json(wave_meta_path, {"wave_num": wave_num})
 
     snapshot = collect_quality_snapshot(root)
     snapshot["last_wave"] = {
@@ -240,12 +234,28 @@ class DashboardRequestHandler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args: Any) -> None:
         return
 
+    def _sanitize_error(self, exc: Exception) -> str:
+        if not isinstance(exc, (FileNotFoundError, ValueError)):
+            return "Internal lakehouse snapshot error."
+        msg = str(exc)
+        for prefix in (
+            str(self.state.data_dir.resolve()),
+            self.state.data_dir.resolve().as_posix(),
+            str(self.state.data_dir),
+            self.state.data_dir.as_posix(),
+        ):
+            if prefix and prefix != ".":
+                msg = msg.replace(prefix, "<data_dir>")
+        return msg
+
     def _send_json(self, status: HTTPStatus, payload: dict[str, Any]) -> None:
-        body = json.dumps(payload).encode("utf-8")
+        body = json.dumps(payload, allow_nan=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
         self.end_headers()
         self.wfile.write(body)
 
@@ -254,6 +264,13 @@ class DashboardRequestHandler(BaseHTTPRequestHandler):
         self.send_response(HTTPStatus.OK)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+            "img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+        )
         self.end_headers()
         self.wfile.write(body)
 
@@ -280,7 +297,7 @@ class DashboardRequestHandler(BaseHTTPRequestHandler):
                 except Exception as exc:
                     self._send_json(
                         HTTPStatus.INTERNAL_SERVER_ERROR,
-                        {"status": "error", "error": str(exc)},
+                        {"status": "error", "error": self._sanitize_error(exc)},
                     )
                     return
             self._send_json(HTTPStatus.OK, snapshot)
@@ -289,6 +306,38 @@ class DashboardRequestHandler(BaseHTTPRequestHandler):
         self._send_json(HTTPStatus.NOT_FOUND, {"status": "error", "error": f"Unknown route: {path}"})
 
     def do_POST(self) -> None:
+        fetch_site = self.headers.get("Sec-Fetch-Site", "").strip().lower()
+        if fetch_site == "cross-site":
+            self._send_json(HTTPStatus.FORBIDDEN, {"status": "error", "error": "Cross-site POST forbidden"})
+            return
+
+        origin = self.headers.get("Origin")
+        if origin:
+            parsed_origin = urlparse(origin)
+            bound_host = str(self.server.server_address[0])
+            allowed_hosts = ALLOWED_LOCAL_HOSTS | {bound_host}
+            if parsed_origin.scheme not in {"http", "https"} or (parsed_origin.hostname or "").lower() not in allowed_hosts:
+                self._send_json(HTTPStatus.FORBIDDEN, {"status": "error", "error": "Cross-origin POST forbidden"})
+                return
+
+        raw_len = self.headers.get("Content-Length", "0")
+        try:
+            content_len = int(raw_len)
+        except ValueError:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"status": "error", "error": "Invalid Content-Length"})
+            return
+        if content_len < 0:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"status": "error", "error": "Invalid Content-Length"})
+            return
+        if content_len > MAX_POST_BODY_BYTES:
+            self._send_json(
+                HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+                {"status": "error", "error": f"Payload exceeds {MAX_POST_BODY_BYTES} bytes"},
+            )
+            return
+        if content_len > 0:
+            self.rfile.read(content_len)
+
         path = urlparse(self.path).path
         if path == "/api/simulate":
             with self.state.lock:
@@ -297,7 +346,7 @@ class DashboardRequestHandler(BaseHTTPRequestHandler):
                 except Exception as exc:
                     self._send_json(
                         HTTPStatus.INTERNAL_SERVER_ERROR,
-                        {"status": "error", "error": str(exc)},
+                        {"status": "error", "error": self._sanitize_error(exc)},
                     )
                     return
             self._send_json(HTTPStatus.OK, snapshot)

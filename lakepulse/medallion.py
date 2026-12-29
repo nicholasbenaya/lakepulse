@@ -1,20 +1,21 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import json
+import math
 from pathlib import Path
 import polars as pl
 
+from lakepulse.cdc import atomic_write_parquet, read_bronze_partition
 from lakepulse.contracts import (
-    BRONZE_EXPECTED_SCHEMA,
     FreshnessViolationError,
-    ORDERS_CONTRACT,
     SchemaDriftError,
+    TABLE_CONTRACTS,
     TableContract,
-    WALLET_LEDGER_CONTRACT,
+    _normalize_utc,
+    _parse_iso_utc,
     validate_freshness,
-    validate_schema,
     validate_table,
 )
 
@@ -69,11 +70,13 @@ class MedallionRunResult:
     gold_row_counts: dict[str, int]
 
 
-def _write_parquet_atomic(df: pl.DataFrame, target_path: Path) -> None:
-    target_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = target_path.with_suffix(".parquet.tmp")
-    df.write_parquet(tmp_path)
-    tmp_path.replace(target_path)
+def _reject_json_constant(token: str) -> object:
+    raise ValueError(f"Non-standard JSON constant: {token}")
+
+
+def _utc_date_str(raw: str) -> str:
+    parsed = _parse_iso_utc(raw)
+    return parsed.date().isoformat() if parsed is not None else raw[:10]
 
 
 class MedallionPipeline:
@@ -95,21 +98,7 @@ class MedallionPipeline:
         self.gold_dir.mkdir(parents=True, exist_ok=True)
 
     def _read_bronze_table(self, table_name: str) -> pl.DataFrame:
-        part_dir = self.bronze_dir / f"table={table_name}"
-        files = sorted(part_dir.glob("*.parquet")) if part_dir.exists() else []
-        if not files:
-            return pl.DataFrame(schema=BRONZE_EXPECTED_SCHEMA)
-
-        for file_path in files:
-            file_schema = dict(pl.read_parquet_schema(file_path))
-            validate_schema(file_schema, BRONZE_EXPECTED_SCHEMA, table_name=f"bronze.{table_name}")
-
-        return (
-            pl.read_parquet(files)
-            .sort(["lsn_seq", "ingested_at"])
-            .unique(subset=["lsn_seq"], keep="last")
-            .sort("lsn_seq")
-        )
+        return read_bronze_partition(self.bronze_dir, table_name, check_schema=True)
 
     def _decode_active_cdc(
         self,
@@ -147,12 +136,12 @@ class MedallionPipeline:
                 drifted = True
             else:
                 try:
-                    parsed = json.loads(raw_json)
+                    parsed = json.loads(raw_json, parse_constant=_reject_json_constant)
                     if isinstance(parsed, dict):
                         payload = parsed
                     else:
                         drifted = True
-                except json.JSONDecodeError:
+                except (json.JSONDecodeError, ValueError):
                     drifted = True
 
             if not drifted:
@@ -182,7 +171,7 @@ class MedallionPipeline:
                         mismatches[col] = (str(dtype), type(val).__name__)
                         typed_row[col] = None
                 elif dtype == pl.Float64:
-                    if isinstance(val, (int, float)) and not isinstance(val, bool):
+                    if isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(float(val)):
                         typed_row[col] = float(val)
                     else:
                         drifted = True
@@ -218,7 +207,7 @@ class MedallionPipeline:
         metrics: dict[str, SilverTableMetrics] = {}
         checked_any_freshness = False
 
-        for contract in (ORDERS_CONTRACT, WALLET_LEDGER_CONTRACT):
+        for contract in TABLE_CONTRACTS.values():
             bronze_df = self._read_bronze_table(contract.table_name)
             decoded_df, pre_violations, deleted_count = self._decode_active_cdc(bronze_df, contract)
 
@@ -237,8 +226,8 @@ class MedallionPipeline:
             valid_sorted = res.valid_df.sort(contract.primary_key)
             quarantine_sorted = res.quarantine_df.sort(["lsn_seq", contract.primary_key], nulls_last=True)
 
-            _write_parquet_atomic(valid_sorted, self.silver_dir / f"{contract.table_name}.parquet")
-            _write_parquet_atomic(
+            atomic_write_parquet(valid_sorted, self.silver_dir / f"{contract.table_name}.parquet")
+            atomic_write_parquet(
                 quarantine_sorted,
                 self.silver_dir / f"quarantine_{contract.table_name}.parquet",
             )
@@ -258,7 +247,7 @@ class MedallionPipeline:
                 staleness_seconds=None,
                 max_staleness_seconds=max_staleness.total_seconds(),
                 latest_timestamp=None,
-                reference_time=reference_time or datetime.now(),
+                reference_time=_normalize_utc(reference_time or datetime.now(timezone.utc)),
             )
 
         return metrics
@@ -272,9 +261,14 @@ class MedallionPipeline:
         if orders_df.height == 0:
             daily_sku_df = pl.DataFrame(schema=GOLD_DAILY_SKU_SCHEMA)
         else:
+            event_dates = pl.Series(
+                "event_date",
+                [_utc_date_str(v) for v in orders_df.get_column("updated_at").to_list()],
+                dtype=pl.String,
+            )
             daily_sku_df = (
                 orders_df.with_columns(
-                    pl.col("updated_at").str.slice(0, 10).alias("event_date"),
+                    event_dates,
                     (pl.col("quantity") * pl.col("unit_price")).alias("_line_total"),
                 )
                 .group_by(["event_date", "sku", "currency"])
@@ -406,9 +400,9 @@ class MedallionPipeline:
             )
         audit_df = pl.DataFrame(audit_rows, schema=GOLD_CONTRACT_AUDIT_SCHEMA).sort("table_name")
 
-        _write_parquet_atomic(daily_sku_df, self.gold_dir / "daily_sku_revenue.parquet")
-        _write_parquet_atomic(user_recon_df, self.gold_dir / "user_wallet_reconciliation.parquet")
-        _write_parquet_atomic(audit_df, self.gold_dir / "contract_audit_summary.parquet")
+        atomic_write_parquet(daily_sku_df, self.gold_dir / "daily_sku_revenue.parquet")
+        atomic_write_parquet(user_recon_df, self.gold_dir / "user_wallet_reconciliation.parquet")
+        atomic_write_parquet(audit_df, self.gold_dir / "contract_audit_summary.parquet")
 
         return {
             "daily_sku_revenue": daily_sku_df.height,

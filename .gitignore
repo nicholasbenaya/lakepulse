@@ -1,5 +1,6 @@
 __pycache__/
 *.py[cod]
+*.egg-info/
 .pytest_cache/
 .venv/
 .env
@@ -7,6 +8,7 @@ data/
 *.db
 *.db-journal
 *.db-wal
+*.db-shm
 *.duckdb
 *.duckdb.wal
 *.parquet

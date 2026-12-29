@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import pytest
 
-from lakepulse.cdc import BronzeCdcIngestor, JsonlTopicBroker
+from lakepulse.cdc import BronzeCdcIngestor, JsonlTopicBroker, atomic_write_json
 from lakepulse.oltp import OltpStore
 from lakepulse.simulator import run_simulation_wave
 
@@ -138,3 +139,80 @@ def test_incremental_batches_only_process_new_changes(tmp_path: Path) -> None:
     assert b3.events_read == 0
     assert b3.new_watermark == b2.new_watermark
     store.close()
+
+
+def test_wallet_update_delete_triggers_and_context_manager() -> None:
+    with OltpStore(":memory:") as store:
+        store.insert_wallet_tx(
+            tx_id="tx-1",
+            user_id="usr-1",
+            tx_type="purchase",
+            amount=100000.0,
+            currency="IDR",
+            created_at="2026-12-28T09:00:00+00:00",
+        )
+        with store.conn:
+            store.conn.execute("UPDATE wallet_ledger SET amount = 125000.0 WHERE tx_id = 'tx-1'")
+            store.conn.execute("DELETE FROM wallet_ledger WHERE tx_id = 'tx-1'")
+
+        events = store.fetch_cdc_batch(after_lsn=0)
+        assert [e.op for e in events] == ["INSERT", "UPDATE", "DELETE"]
+        assert all(e.table_name == "wallet_ledger" for e in events)
+        upd_before = json.loads(events[1].before_json or "{}")
+        upd_after = json.loads(events[1].after_json or "{}")
+        assert upd_before["amount"] == 100000.0
+        assert upd_after["amount"] == 125000.0
+        assert events[2].after_json is None
+
+
+def test_cdc_rejects_path_traversal_and_corrupt_checkpoints(tmp_path: Path) -> None:
+    broker = JsonlTopicBroker(tmp_path / "streams")
+    with OltpStore(":memory:") as mem_store:
+        with pytest.raises(ValueError, match="Invalid topic"):
+            BronzeCdcIngestor(
+                store=mem_store,
+                bronze_dir=tmp_path / "bronze",
+                checkpoint_path=tmp_path / "checkpoints" / "watermark.json",
+                topic="../escape",
+            )
+
+    with OltpStore(tmp_path / "oltp.db") as store:
+        store.insert_order(
+            order_id="ord-1",
+            event_uid="evt-1",
+            user_id="usr-1",
+            sku="GV-BALATRO",
+            quantity=1,
+            unit_price=139000.0,
+            currency="IDR",
+        )
+        events = store.fetch_cdc_batch(after_lsn=0)
+        with pytest.raises(ValueError, match="Invalid topic"):
+            broker.publish("../../escape", events)
+        assert not (tmp_path / "escape.jsonl").exists()
+
+        with store.conn:
+            store.conn.execute(
+                """
+                INSERT INTO cdc_outbox_wal (op, table_name, record_pk, before_json, after_json, captured_at)
+                VALUES ('INSERT', 'orders/../../escape', 'ord-bad', NULL, '{}', '2026-12-28T09:00:00Z')
+                """
+            )
+        ingestor = BronzeCdcIngestor(
+            store=store,
+            bronze_dir=tmp_path / "bronze",
+            checkpoint_path=tmp_path / "checkpoints" / "watermark.json",
+        )
+        with pytest.raises(ValueError, match="Invalid table_name"):
+            ingestor.sync_once()
+        assert not (tmp_path / "escape").exists()
+
+        ckpt = tmp_path / "checkpoints" / "watermark.json"
+        for bad_raw in ("{truncated", "[]", '{"last_lsn_seq": -1}', '{"last_lsn_seq": true}', '{"last_lsn_seq": null}'):
+            ckpt.write_text(bad_raw, encoding="utf-8")
+            with pytest.raises(ValueError):
+                ingestor.load_watermark()
+
+    with pytest.raises(ValueError):
+        atomic_write_json(tmp_path / "nan.json", {"bad": float("inf")})
+    assert list(tmp_path.rglob("*.tmp")) == []

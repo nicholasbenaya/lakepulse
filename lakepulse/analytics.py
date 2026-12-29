@@ -22,7 +22,11 @@ class MedallionAnalytics:
         self.gold_dir = Path(gold_dir)
         self.views_sql_path = Path(views_sql_path)
         self.conn = duckdb.connect(str(db_path))
-        self.refresh_views()
+        try:
+            self.refresh_views()
+        except BaseException:
+            self.conn.close()
+            raise
 
     def close(self) -> None:
         self.conn.close()

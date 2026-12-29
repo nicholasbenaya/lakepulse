@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+import json
 from pathlib import Path
 import polars as pl
 import pytest
@@ -16,6 +17,7 @@ from lakepulse.contracts import (
     validate_schema,
     validate_table,
 )
+from lakepulse.dashboard import collect_quality_snapshot
 from lakepulse.medallion import MedallionPipeline
 from lakepulse.oltp import OltpStore
 from lakepulse.simulator import run_simulation_wave
@@ -342,3 +344,111 @@ def test_duckdb_analytical_views_query_gold_and_quarantine_layers(tmp_path: Path
     assert audit[0]["valid_records"] == run_res.silver_metrics["orders"].valid_rows
     assert audit[0]["quarantined_records"] == run_res.silver_metrics["orders"].quarantined_rows
     store.close()
+
+
+def test_non_finite_floats_malformed_json_and_invalid_timestamps_are_quarantined(tmp_path: Path) -> None:
+    direct_df = pl.DataFrame(
+        {
+            "order_id": ["o-inf", "o-ninf", "o-nan", "o-badts", "o-ok"],
+            "event_uid": ["e-1", "e-2", "e-3", "e-4", "e-5"],
+            "user_id": ["u-1", "u-1", "u-1", "u-1", "u-1"],
+            "sku": ["GV-BALATRO"] * 5,
+            "quantity": [1, 1, 1, 1, 1],
+            "unit_price": [float("inf"), float("-inf"), float("nan"), 100.0, 100.0],
+            "currency": ["IDR"] * 5,
+            "status": ["paid"] * 5,
+            "updated_at": [
+                "2026-12-28T10:00:00Z",
+                "2026-12-28T10:00:00Z",
+                "2026-12-28T10:00:00Z",
+                "not-an-iso-timestamp",
+                "2026-12-28T10:00:00Z",
+            ],
+        }
+    )
+    direct_res = validate_table(direct_df, ORDERS_CONTRACT)
+    assert direct_res.valid_df["order_id"].to_list() == ["o-ok"]
+    reasons = dict(
+        zip(
+            direct_res.quarantine_df["order_id"].to_list(),
+            direct_res.quarantine_df["violation_reasons"].to_list(),
+        )
+    )
+    assert reasons["o-inf"] == "negative_or_zero_unit_price"
+    assert reasons["o-ninf"] == "negative_or_zero_unit_price"
+    assert reasons["o-nan"] == "negative_or_zero_unit_price"
+    assert reasons["o-badts"] == "invalid_updated_at"
+
+    store, ingestor, pipeline = _make_pipeline(tmp_path)
+    try:
+        with store.conn:
+            store.conn.executemany(
+                """
+                INSERT INTO cdc_outbox_wal (op, table_name, record_pk, before_json, after_json, captured_at)
+                VALUES ('INSERT', 'orders', ?, NULL, ?, '2026-12-28T23:30:00Z')
+                """,
+                [
+                    (
+                        "ord-inf-json",
+                        '{"order_id":"ord-inf-json","event_uid":"e-inf","user_id":"u-1","sku":"GV-BALATRO",'
+                        '"quantity":1,"unit_price":Infinity,"currency":"IDR","status":"paid","updated_at":"2026-12-28T10:00:00Z"}',
+                    ),
+                    ("ord-corrupt", "{not-valid-json"),
+                    ("ord-array", "[1, 2, 3]"),
+                    (
+                        "ord-bad-ts",
+                        '{"order_id":"ord-bad-ts","event_uid":"e-ts","user_id":"u-1","sku":"GV-BALATRO",'
+                        '"quantity":1,"unit_price":139000.0,"currency":"IDR","status":"paid","updated_at":"99/99/9999"}',
+                    ),
+                    (
+                        "ord-tz-offset",
+                        '{"order_id":"ord-tz-offset","event_uid":"e-tz","user_id":"u-1","sku":"GV-BALATRO",'
+                        '"quantity":1,"unit_price":139000.0,"currency":"IDR","status":"paid","updated_at":"2026-12-28T23:30:00-05:00"}',
+                    ),
+                ],
+            )
+        ingestor.sync_once()
+        res = pipeline.run()
+        assert res.silver_metrics["orders"].valid_rows == 1
+        assert res.silver_metrics["orders"].quarantined_rows == 4
+
+        gold_sku = pl.read_parquet(tmp_path / "gold" / "daily_sku_revenue.parquet")
+        assert gold_sku["event_date"].to_list() == ["2026-12-29"]
+
+        snap = collect_quality_snapshot(tmp_path)
+        encoded = json.dumps(snap, allow_nan=False)
+        assert "Infinity" not in encoded
+        assert list(tmp_path.rglob("*.tmp")) == []
+    finally:
+        store.close()
+
+
+def test_empty_medallion_freshness_utc_and_duckdb_init_closes_on_error(tmp_path: Path) -> None:
+    db_file = tmp_path / "leaked_check.duckdb"
+    with pytest.raises(FileNotFoundError):
+        MedallionAnalytics(
+            silver_dir=tmp_path / "missing_silver",
+            gold_dir=tmp_path / "missing_gold",
+            db_path=db_file,
+        )
+    if db_file.exists():
+        db_file.unlink()
+
+    pipeline = MedallionPipeline(
+        bronze_dir=tmp_path / "bronze",
+        silver_dir=tmp_path / "silver",
+        gold_dir=tmp_path / "gold",
+    )
+    empty_res = pipeline.run()
+    assert empty_res.gold_row_counts == {
+        "daily_sku_revenue": 0,
+        "user_wallet_reconciliation": 0,
+        "contract_audit_summary": 2,
+    }
+    snap = collect_quality_snapshot(tmp_path)
+    assert snap["status"] == "ready"
+    assert snap["lineage"]["silver"]["orders_valid"] == 0
+
+    with pytest.raises(FreshnessViolationError) as exc_info:
+        pipeline.run(max_staleness=timedelta(minutes=5))
+    assert exc_info.value.reference_time.tzinfo == timezone.utc

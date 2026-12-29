@@ -29,10 +29,20 @@ class OltpStore:
         self.db_path = str(db_path)
         self.conn = sqlite3.connect(self.db_path)
         self.conn.row_factory = sqlite3.Row
-        self._init_schema()
+        try:
+            self._init_schema()
+        except BaseException:
+            self.conn.close()
+            raise
 
     def close(self) -> None:
         self.conn.close()
+
+    def __enter__(self) -> OltpStore:
+        return self
+
+    def __exit__(self, exc_type: object, exc: object, tb: object) -> None:
+        self.close()
 
     def _init_schema(self) -> None:
         self.conn.executescript(
@@ -169,6 +179,55 @@ class OltpStore:
                         'currency', NEW.currency,
                         'created_at', NEW.created_at
                     ),
+                    strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+                );
+            END;
+
+            CREATE TRIGGER IF NOT EXISTS trg_wallet_update
+            AFTER UPDATE ON wallet_ledger
+            BEGIN
+                INSERT INTO cdc_outbox_wal (op, table_name, record_pk, before_json, after_json, captured_at)
+                VALUES (
+                    'UPDATE',
+                    'wallet_ledger',
+                    NEW.tx_id,
+                    json_object(
+                        'tx_id', OLD.tx_id,
+                        'user_id', OLD.user_id,
+                        'tx_type', OLD.tx_type,
+                        'amount', OLD.amount,
+                        'currency', OLD.currency,
+                        'created_at', OLD.created_at
+                    ),
+                    json_object(
+                        'tx_id', NEW.tx_id,
+                        'user_id', NEW.user_id,
+                        'tx_type', NEW.tx_type,
+                        'amount', NEW.amount,
+                        'currency', NEW.currency,
+                        'created_at', NEW.created_at
+                    ),
+                    strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+                );
+            END;
+
+            CREATE TRIGGER IF NOT EXISTS trg_wallet_delete
+            AFTER DELETE ON wallet_ledger
+            BEGIN
+                INSERT INTO cdc_outbox_wal (op, table_name, record_pk, before_json, after_json, captured_at)
+                VALUES (
+                    'DELETE',
+                    'wallet_ledger',
+                    OLD.tx_id,
+                    json_object(
+                        'tx_id', OLD.tx_id,
+                        'user_id', OLD.user_id,
+                        'tx_type', OLD.tx_type,
+                        'amount', OLD.amount,
+                        'currency', OLD.currency,
+                        'created_at', OLD.created_at
+                    ),
+                    NULL,
                     strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
                 );
             END;

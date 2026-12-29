@@ -178,6 +178,8 @@ def _normalize_utc(dt: datetime) -> datetime:
 
 
 def _parse_iso_utc(raw: str) -> datetime | None:
+    if not isinstance(raw, str) or len(raw) < 10 or raw[4] != "-" or raw[7] != "-":
+        return None
     try:
         return _normalize_utc(datetime.fromisoformat(raw))
     except ValueError:
@@ -312,10 +314,22 @@ def validate_table(
 
     for col in contract.positive_columns:
         if contract.expected_schema[col] == pl.Float64:
-            expr = not_drifted & pl.col(col).is_not_null() & (pl.col(col).is_nan() | (pl.col(col) <= 0))
+            expr = not_drifted & pl.col(col).is_not_null() & (~pl.col(col).is_finite() | (pl.col(col) <= 0))
         else:
             expr = not_drifted & pl.col(col).is_not_null() & (pl.col(col) <= 0)
         checks.append((f"negative_or_zero_{col}", expr))
+
+    ts_col = contract.timestamp_column
+    has_ts_check = ts_col in work_df.columns
+    if has_ts_check and df.height > 0:
+        bad_ts = [
+            isinstance(v, str) and v.strip() != "" and _parse_iso_utc(v) is None
+            for v in work_df.get_column(ts_col).to_list()
+        ]
+        work_df = work_df.with_columns(pl.Series("_bad_ts", bad_ts, dtype=pl.Boolean))
+        checks.append((f"invalid_{ts_col}", not_drifted & pl.col("_bad_ts")))
+    elif has_ts_check:
+        checks.append((f"invalid_{ts_col}", pl.lit(False)))
 
     for col in contract.unique_columns:
         expr = not_drifted & pl.col(col).is_not_null() & (~pl.col(col).is_first_distinct())
@@ -343,7 +357,11 @@ def validate_table(
     counts_row = work_df.select([expr.sum().alias(name) for name, expr in checks]).row(0, named=True)
     rule_counts = {name: int(counts_row[name] or 0) for name, _ in checks}
 
-    drop_temp = ["_reasons_list", "_pre_violation"] if has_pre else ["_reasons_list"]
+    drop_temp = ["_reasons_list"]
+    if has_pre:
+        drop_temp.append("_pre_violation")
+    if has_ts_check:
+        drop_temp.append("_bad_ts")
     is_clean = pl.col("_reasons_list").list.len() == 0
     valid_df = annotated.filter(is_clean).drop([*drop_temp, "violation_reasons"])
     quarantine_df = annotated.filter(~is_clean).drop(drop_temp)

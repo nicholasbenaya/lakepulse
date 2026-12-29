@@ -520,7 +520,7 @@
     }
 
     @container (width < 600px) {
-      table, thead, tbody, tr, th, td {
+      table, caption, thead, tbody, tr, th, td {
         display: block;
       }
 
@@ -541,6 +541,8 @@
         z-index: 2;
         background-color: var(--surface-alt);
         border-bottom: 1px solid var(--border);
+        white-space: normal;
+        overflow-wrap: anywhere;
       }
 
       td {
@@ -548,6 +550,7 @@
         justify-content: space-between;
         gap: 0.75rem;
         white-space: normal;
+        overflow-wrap: anywhere;
       }
 
       td::before {
@@ -597,7 +600,7 @@
             <li><a href="#reconciliation">Reconciliation</a></li>
           </ul>
         </nav>
-        <button type="button" id="theme-toggle" class="btn" aria-label="Toggle color theme">
+        <button type="button" id="theme-toggle" class="btn">
           <span class="theme-label-dark">Switch to dark theme</span>
           <span class="theme-label-light">Switch to light theme</span>
         </button>
@@ -767,7 +770,8 @@
           .replace(/&/g, "&amp;")
           .replace(/</g, "&lt;")
           .replace(/>/g, "&gt;")
-          .replace(/"/g, "&quot;");
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
       }
 
       function fmtNum(val) {
@@ -807,26 +811,26 @@
           return;
         }
         var ths = config.columns.map(function (c) {
-          return '<th scope="col">' + escapeHtml(c.label) + '</th>';
+          return '<th role="columnheader" scope="col">' + escapeHtml(c.label) + '</th>';
         }).join("");
         var body = config.rows.map(function (row) {
           var cells = config.columns.map(function (col, idx) {
             var rendered = col.render ? col.render(row) : escapeHtml(row[col.key]);
             var cls = col.cls ? ' class="' + col.cls + '"' : "";
             if (idx === 0) {
-              return '<th scope="row">' + rendered + '</th>';
+              return '<th role="rowheader" scope="row">' + rendered + '</th>';
             }
-            return '<td data-label="' + escapeHtml(col.label) + '"' + cls + '>' + rendered + '</td>';
+            return '<td role="cell" data-label="' + escapeHtml(col.label) + '"' + cls + '>' + rendered + '</td>';
           }).join("");
-          return "<tr>" + cells + "</tr>";
+          return '<tr role="row">' + cells + '</tr>';
         }).join("");
 
         targetEl.innerHTML =
           '<div tabindex="0" role="region" aria-labelledby="' + config.captionId + '" class="table-wrapper">' +
-          '<table>' +
+          '<table role="table">' +
           '<caption id="' + config.captionId + '">' + escapeHtml(config.caption) + '</caption>' +
-          '<thead><tr>' + ths + '</tr></thead>' +
-          '<tbody>' + body + '</tbody>' +
+          '<thead role="rowgroup"><tr role="row">' + ths + '</tr></thead>' +
+          '<tbody role="rowgroup">' + body + '</tbody>' +
           '</table></div>';
       }
 
@@ -1000,9 +1004,16 @@
         renderReconciliation(data.reconciliation);
       }
 
+      function setWaveControlsDisabled(disabled) {
+        runWaveBtn.disabled = disabled;
+        refreshBtn.disabled = disabled;
+        document.querySelectorAll(".js-inline-wave").forEach(function (btn) {
+          btn.disabled = disabled;
+        });
+      }
+
       function setBusy(busy, label) {
-        runWaveBtn.disabled = busy;
-        refreshBtn.disabled = busy;
+        setWaveControlsDisabled(busy);
         if (busy) {
           setBanner(
             "loading",
@@ -1034,8 +1045,7 @@
             showFetchError(err.message || "Unable to reach /api/snapshot");
           })
           .finally(function () {
-            runWaveBtn.disabled = false;
-            refreshBtn.disabled = false;
+            setWaveControlsDisabled(false);
           });
       }
 
@@ -1053,8 +1063,7 @@
             showFetchError(err.message || "Failed to execute simulation wave");
           })
           .finally(function () {
-            runWaveBtn.disabled = false;
-            refreshBtn.disabled = false;
+            setWaveControlsDisabled(false);
           });
       }
 
